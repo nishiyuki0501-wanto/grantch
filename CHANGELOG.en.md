@@ -4,6 +4,14 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-29
+
+- Approve or deny permission requests from local Devin CLI and Devin Desktop sessions in the notch. This integration does not cover actions running in Devin Cloud.
+- Grantch flags edits to Devin settings and hooks as critical.
+- The new app icon combines the G in Grantch with an approval checkmark.
+
+**After updating, run `grantch-config install` again and restart Devin.** When enabled, auto-approval allows every Devin request, including those marked critical.
+
 ## [0.2.3] - 2026-11-27
 
 ### Added and improved

@@ -9,8 +9,8 @@ func hookSource() -> String? {
 }
 
 func nativeFallback() -> Never {
-    // Claude Code and Codex read an empty object as "no opinion" and show their
-    // own permission UI. Antigravity has no prompt to fall back to when it runs
+    // Claude Code, Codex and Devin get an empty object for "no opinion".
+    // Antigravity has no prompt to fall back to when it runs
     // with --dangerously-skip-permissions, and it reads an empty object as a
     // denial anyway, so an undecided request is denied explicitly rather than
     // executing unattended.
@@ -32,6 +32,15 @@ do {
     guard !inputData.isEmpty else { nativeFallback() }
     let arguments = CommandLine.arguments
     let source = hookSource()
+    let devinProject = ProcessInfo.processInfo.environment["DEVIN_PROJECT_DIR"]
+    // Devin also runs hooks imported from ~/.claude/settings.json. Only the
+    // explicit Devin handler may submit those requests or completions. Keep
+    // genuine Claude and Codex sessions nested in that environment working.
+    if devinProject != nil, source == nil || source == "claude-code",
+       let event = try JSONSerialization.jsonObject(with: inputData) as? [String: Any],
+       !(event["turn_id"] is String), !(event["transcript_path"] is String) {
+        nativeFallback()
+    }
     if arguments.contains("--completed") {
         let completion = try ApprovalCompletion(data: inputData, source: source)
         let descriptor = try SocketIO.connect(path: SocketPath.current)
@@ -41,7 +50,11 @@ do {
     }
     let request: ApprovalRequest
     let transcriptMonitor: ClaudeTranscriptDecisionMonitor?
-    if source == "antigravity" {
+    if source == "devin" {
+        let input = try JSONDecoder().decode(DevinHookInput.self, from: inputData)
+        request = try ApprovalRequest(devin: input, projectDirectory: devinProject)
+        transcriptMonitor = nil
+    } else if source == "antigravity" {
         let input = try JSONDecoder().decode(AntigravityHookInput.self, from: inputData)
         request = try ApprovalRequest(antigravity: input)
         transcriptMonitor = nil

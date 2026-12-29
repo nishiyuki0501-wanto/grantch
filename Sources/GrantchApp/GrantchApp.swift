@@ -458,6 +458,7 @@ struct ApprovalQueueRow: View {
     private var agentName: String {
         switch request.agent {
         case "codex": "Codex"
+        case "devin": "Devin"
         case "antigravity": "Antigravity"
         default: "Claude"
         }
@@ -606,7 +607,7 @@ struct IdleNotchView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel(L("閉じる"))
                             if let error = store.serverError {
-                                Text(L("承認要求を受け取れません: %@\nClaude Code と Codex は通常の確認に戻り、Antigravity は拒否されます。", error))
+                                Text(L("承認要求を受け取れません: %@\nClaude Code・Codex・Devin は通常の確認に戻り、Antigravity は拒否されます。", error))
                                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                                     .foregroundStyle(.white.opacity(0.8))
                                     .frame(maxWidth: .infinity, alignment: .leading)

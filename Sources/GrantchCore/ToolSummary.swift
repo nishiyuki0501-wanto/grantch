@@ -14,11 +14,15 @@ public enum ToolSummary {
     static let targetTools: Set<String> = [
         "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "LS", "WebFetch", "WebSearch"
     ]
+    static let devinTargetTools: Set<String> = [
+        "read", "write", "edit", "notebook_read", "notebook_edit", "glob", "grep", "webfetch"
+    ]
     static let targetKeys = ["file_path", "notebook_path", "url", "query", "pattern", "path"]
 
-    public static func describe(toolName: String, input: [String: JSONValue]) -> String {
+    public static func describe(toolName: String, input: [String: JSONValue], agent: String? = nil) -> String {
         let command = text(input["command"]) ?? text(input["cmd"])
-        if shellTools.contains(toolName), let command {
+        let isDevin = agent == "devin"
+        if (isDevin ? toolName == "exec" : shellTools.contains(toolName)), let command {
             var markers: [String] = []
             if input["dangerouslyDisableSandbox"] == .bool(true) { markers.append("[sandbox off]") }
             if input["with_escalated_permissions"] == .bool(true)
@@ -27,11 +31,12 @@ public enum ToolSummary {
             }
             var line = (markers + [command]).joined(separator: " ")
             if let directory = text(input["workdir"]) ?? text(input["cwd"]) { line += "  [workdir: \(directory)]" }
+            if isDevin, let shell = text(input["shell_id"]) { line += "  [shell: \(shell)]" }
             return line
         }
         // A patch carries its own file paths.
         if toolName == "apply_patch", let command { return "\(toolName) \(command)" }
-        if targetTools.contains(toolName) {
+        if (isDevin ? devinTargetTools : targetTools).contains(toolName) {
             let targets = targetKeys.compactMap { text(input[$0]) }
             if !targets.isEmpty { return ([toolName] + targets).joined(separator: " ") }
         }

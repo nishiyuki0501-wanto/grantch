@@ -47,7 +47,7 @@
 "停止中" = "Not running";
 "自動承認中" = "Auto-approving";
 "承認待ちなし" = "No pending requests";
-"承認要求を受け取れません: %@\nClaude Code と Codex は通常の確認に戻り、Antigravity は拒否されます。" = "Cannot receive approval requests: %@\nClaude Code and Codex fall back to their own prompts, and Antigravity requests are denied.";
+"承認要求を受け取れません: %@\nClaude Code・Codex・Devin は通常の確認に戻り、Antigravity は拒否されます。" = "Cannot receive approval requests: %@\nClaude Code, Codex and Devin fall back to their own prompts. Antigravity requests are denied.";
 "%@を終了" = "Quit %@";
 "%@、停止中" = "%@, not running";
 "%@、自動承認中" = "%@, auto-approving";

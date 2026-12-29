@@ -26,7 +26,8 @@ public enum RiskAnalyzer {
         // Editing these can remove Grantch's hooks, change what agents may do
         // without asking, or run code at the next login, shell start, or commit.
         let protectedFiles = [
-            ".claude/settings", ".claude.json", ".codex", ".gemini", ".ssh", ".zshrc", ".zprofile",
+            ".claude/settings", ".claude.json", ".codex", ".gemini", ".config/devin", ".devin",
+            ".ssh", ".zshrc", ".zprofile",
             ".zshenv", ".bashrc", ".bash_profile", ".profile", ".git/hooks"
         ]
         let protectedPaths = ["application support/grantch", "grantch-hook", "launchagents", "launchdaemons"]

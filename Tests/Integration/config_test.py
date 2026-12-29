@@ -19,11 +19,13 @@ def run(home, *args, lang='en'):
 
 with tempfile.TemporaryDirectory(prefix='grantch-config-') as directory:
     home = Path(directory)
-    paths = ['.claude/settings.json', '.codex/hooks.json', '.gemini/config/hooks.json']
+    paths = ['.claude/settings.json', '.codex/hooks.json', '.gemini/config/hooks.json', '.config/devin/config.json']
     fixtures = [
         {'theme': 'keep', 'hooks': {'PermissionRequest': [{'hooks': [{'type': 'command', 'command': 'other-hook'}]}]}},
         {'hooks': {'PostToolUse': [{'hooks': [{'command': 'other-post-hook', 'type': 'command'}]}], 'Stop': [{'hooks': []}]}},
-        {'unrelated': {'Stop': [{'type': 'command', 'command': 'other-agy-hook'}]}}
+        {'unrelated': {'Stop': [{'type': 'command', 'command': 'other-agy-hook'}]}},
+        {'read_config_from': {'claude': True}, 'permissions': {'deny': ['Exec(example)']},
+         'hooks': {'PermissionRequest': [{'matcher': 'edit', 'hooks': [{'type': 'command', 'command': 'other-devin-hook'}]}]}}
     ]
     for relative, fixture in zip(paths, fixtures):
         path = home / relative
@@ -54,9 +56,19 @@ with tempfile.TemporaryDirectory(prefix='grantch-config-') as directory:
     assert installed == [(home / path).read_bytes() for path in paths], 'install is not idempotent'
     agy = json.loads((home / paths[2]).read_text())
     assert 'grantch-approval' in agy
+    devin = json.loads((home / paths[3]).read_text())
+    assert devin['read_config_from'] == fixtures[3]['read_config_from']
+    assert devin['permissions'] == fixtures[3]['permissions']
+    assert devin['hooks']['PermissionRequest'][:-1] == fixtures[3]['hooks']['PermissionRequest']
+    assert set(devin['hooks']) == {'PermissionRequest', 'PostToolUse', 'Stop', 'SessionEnd'}
+    for event, groups in devin['hooks'].items():
+        approval = event == 'PermissionRequest'
+        suffix = ' --source devin' if approval else ' --completed --source devin'
+        handler = {'type': 'command', 'command': f"'{installed_bridge}'{suffix}", 'timeout': 330 if approval else 5}
+        assert groups[-1] == {'hooks': [handler]}, groups
 
     backups = sorted(home.rglob('*.grantch-backup-*'))
-    assert len(backups) == 3, backups
+    assert len(backups) == len(paths), backups
     assert not list((home / 'dotfiles').glob('*.grantch-backup-*')), 'backup written into the dotfiles repository'
     assert all(stat.S_IMODE(b.stat().st_mode) == 0o600 for b in backups), 'backups must be private'
     assert stat.S_IMODE((home / paths[1]).stat().st_mode) == 0o644, 'existing file mode changed'
@@ -78,7 +90,24 @@ with tempfile.TemporaryDirectory(prefix='grantch-config-') as directory:
     assert (home / '.claude/settings.json').is_symlink()
     assert 'PermissionRequest' in json.loads((home / 'dotfiles/settings.json').read_text())['hooks']
     assert not (home / '.codex').exists() and not (home / '.gemini').exists(), 'created config for absent CLIs'
-    assert 'Skipped Codex CLI' in output and 'Skipped Antigravity CLI' in output
+    assert not (home / '.config/devin').exists()
+    assert 'Skipped Codex CLI' in output and 'Skipped Antigravity CLI' in output and 'Skipped Devin' in output
+
+with tempfile.TemporaryDirectory(prefix='grantch-config-') as directory:
+    home = Path(directory)
+    path = home / '.config/devin/config.json'
+    path.parent.mkdir(parents=True)
+    output = run(home, 'install', str(bridge), lang='ja').stdout
+    assert 'Devin の承認フックをインストールしました' in output
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert not any((home / d).exists() for d in ['.claude', '.codex', '.gemini'])
+    # Another tool can join the same group after install.
+    settings = json.loads(path.read_text())
+    other = {'type': 'command', 'command': 'keep-me --source devin'}
+    settings['hooks']['PermissionRequest'][0]['hooks'].append(other)
+    path.write_text(json.dumps(settings))
+    run(home, 'uninstall')
+    assert json.loads(path.read_text()) == {'hooks': {'PermissionRequest': [{'hooks': [other]}]}}
 
 with tempfile.TemporaryDirectory(prefix='grantch-config-') as directory:
     home = Path(directory)

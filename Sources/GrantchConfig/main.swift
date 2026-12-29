@@ -29,8 +29,8 @@ enum ConfigError: LocalizedError {
         case .bridgeNotFound(let path): t("grantch-hook が見つかりません: \(path)", "grantch-hook not found at \(path)")
         case .installFailed(let message): message
         case .noSupportedCLI: t(
-            "~/.claude、~/.codex、~/.gemini のどれも見つかりません。Claude Code、Codex CLI、Antigravity CLI のいずれかを一度起動してから、もう一度インストールしてください。",
-            "No ~/.claude, ~/.codex, or ~/.gemini directory found. Run Claude Code, Codex CLI, or Antigravity CLI once, then install again."
+            "~/.claude、~/.codex、~/.gemini、~/.config/devin のどれも見つかりません。Claude Code、Codex CLI、Antigravity CLI、Devin CLI のいずれかを一度起動してから、もう一度インストールしてください。",
+            "No ~/.claude, ~/.codex, ~/.gemini, or ~/.config/devin directory found. Run Claude Code, Codex CLI, Antigravity CLI, or Devin CLI once, then install again."
         )
         }
     }
@@ -41,6 +41,7 @@ let home = ProcessInfo.processInfo.environment["GRANTCH_CONFIG_HOME"].map { URL(
 let claudeSettingsURL = home.appendingPathComponent(".claude/settings.json")
 let codexHooksURL = home.appendingPathComponent(".codex/hooks.json")
 let antigravityHooksURL = home.appendingPathComponent(".gemini/config/hooks.json")
+let devinConfigURL = home.appendingPathComponent(".config/devin/config.json")
 let installDirectory = home.appendingPathComponent("Library/Application Support/Grantch/bin")
 let installedBridge = installDirectory.appendingPathComponent("grantch-hook")
 
@@ -99,48 +100,59 @@ var backedUpPaths: Set<String> = []
     chmod(url.path, existingMode.map { mode_t($0.uint16Value) } ?? 0o600)
 }
 
-@MainActor func installHook(
-    at url: URL,
-    matcher: String?,
-    event: String = "PermissionRequest",
-    source: String? = nil,
-    timeout: Int = 330
-) throws -> Bool {
+func hookEvents(for source: String) -> [String] {
+    let postTool = source == "claude-code" ? ["PostToolUse", "PostToolUseFailure"] : ["PostToolUse"]
+    return ["PermissionRequest"] + postTool + ["Stop", "SessionEnd"]
+}
+
+@MainActor func hookCommand(event: String, source: String) -> String {
+    if event == "PermissionRequest" {
+        return commandValue() + (source == "devin" ? " --source devin" : "")
+    }
+    return commandValue() + " --completed --source " + source
+}
+
+@MainActor func installHooks(at url: URL, source: String) throws -> Bool {
     var root = try loadObject(at: url)
     if let hooks = root["hooks"], !(hooks is [String: Any]) { throw ConfigError.invalidSettings(url.path) }
     var hooks = root["hooks"] as? [String: Any] ?? [:]
-    if let groups = hooks[event], !(groups is [[String: Any]]) { throw ConfigError.invalidSettings(url.path) }
-    var permissionRequests = hooks[event] as? [[String: Any]] ?? []
-    let expectedCommand = commandValue() + (event == "PermissionRequest" ? "" : " --completed --source " + (source ?? "claude-code"))
-    let alreadyInstalled = permissionRequests.contains { group in
-        (group["hooks"] as? [[String: Any]])?.contains { $0["command"] as? String == expectedCommand } == true
-    }
-    guard !alreadyInstalled else { return false }
+    var changed = false
+    for event in hookEvents(for: source) {
+        if let groups = hooks[event], !(groups is [[String: Any]]) { throw ConfigError.invalidSettings(url.path) }
+        var groups = hooks[event] as? [[String: Any]] ?? []
+        let command = hookCommand(event: event, source: source)
+        let alreadyInstalled = groups.contains { group in
+            (group["hooks"] as? [[String: Any]])?.contains { $0["command"] as? String == command } == true
+        }
+        if alreadyInstalled { continue }
 
-    var handler: [String: Any] = ["type": "command", "command": expectedCommand, "timeout": timeout]
-    if event == "PermissionRequest" { handler["statusMessage"] = t("\(appName)で承認待ち", "Waiting for approval in \(appName)") }
-    var group: [String: Any] = ["hooks": [handler]]
-    if let matcher { group["matcher"] = matcher }
-    permissionRequests.append(group)
-    hooks[event] = permissionRequests
+        let approval = event == "PermissionRequest"
+        // Codex caps lifecycle hooks at 3 seconds.
+        let timeout = approval ? 330 : (source == "codex" ? 3 : 5)
+        var handler: [String: Any] = ["type": "command", "command": command, "timeout": timeout]
+        if approval && source != "devin" {
+            handler["statusMessage"] = t("\(appName)で承認待ち", "Waiting for approval in \(appName)")
+        }
+        var group: [String: Any] = ["hooks": [handler]]
+        if source == "claude-code" && (approval || event.hasPrefix("PostTool")) { group["matcher"] = ".*" }
+        groups.append(group)
+        hooks[event] = groups
+        changed = true
+    }
+    guard changed else { return false }
     root["hooks"] = hooks
     try save(root, to: url)
     return true
 }
 
-@MainActor func removeHook(at url: URL) throws -> Bool {
+@MainActor func removeHooks(at url: URL, source: String) throws -> Bool {
     var root = try loadObject(at: url)
     guard var hooks = root["hooks"] as? [String: Any] else { return false }
-    let expectedCommand = commandValue()
-    func isOurs(_ handler: [String: Any]) -> Bool {
-        let command = handler["command"] as? String ?? ""
-        return command == expectedCommand || ["claude-code", "codex"].contains {
-            command == expectedCommand + " --completed --source " + $0
-        }
-    }
     var removed = false
-    for event in Array(hooks.keys) {
+    for event in hookEvents(for: source) {
         guard let groups = hooks[event] as? [[String: Any]] else { continue }
+        let command = hookCommand(event: event, source: source)
+        func isOurs(_ handler: [String: Any]) -> Bool { handler["command"] as? String == command }
         var updatedGroups: [[String: Any]] = []
         var removedHere = false
         for group in groups {
@@ -210,7 +222,8 @@ var backedUpPaths: Set<String> = []
         manager.fileExists(atPath: home.appendingPathComponent(directory).path)
     }
     let hasClaude = isPresent(".claude"), hasCodex = isPresent(".codex"), hasAntigravity = isPresent(".gemini")
-    guard hasClaude || hasCodex || hasAntigravity else { throw ConfigError.noSupportedCLI }
+    let hasDevin = isPresent(".config/devin")
+    guard hasClaude || hasCodex || hasAntigravity || hasDevin else { throw ConfigError.noSupportedCLI }
 
     try manager.createDirectory(at: installDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     chmod(installDirectory.path, 0o700)
@@ -238,16 +251,7 @@ var backedUpPaths: Set<String> = []
         print(t("Antigravity CLI はスキップしました（~/.gemini がありません）。", "Skipped Antigravity CLI: ~/.gemini not found."))
     }
     if hasClaude {
-        let installed = try installHook(at: claudeSettingsURL, matcher: ".*")
-        for event in ["PostToolUse", "PostToolUseFailure", "Stop", "SessionEnd"] {
-            _ = try installHook(
-                at: claudeSettingsURL,
-                matcher: event.hasPrefix("PostTool") ? ".*" : nil,
-                event: event,
-                source: "claude-code",
-                timeout: 5
-            )
-        }
+        let installed = try installHooks(at: claudeSettingsURL, source: "claude-code")
         print(installed
             ? t("Claude Code の承認フックをインストールしました。", "Installed Claude Code approval Hook.")
             : t("Claude Code の承認フックは設定済みです。", "Claude Code approval Hook was already configured."))
@@ -255,20 +259,24 @@ var backedUpPaths: Set<String> = []
         print(t("Claude Code はスキップしました（~/.claude がありません）。", "Skipped Claude Code: ~/.claude not found."))
     }
     if hasCodex {
-        let installed = try installHook(at: codexHooksURL, matcher: nil)
-        // Codex caps lifecycle hooks at 3 seconds.
-        for event in ["PostToolUse", "Stop", "SessionEnd"] {
-            _ = try installHook(at: codexHooksURL, matcher: nil, event: event, source: "codex", timeout: 3)
-        }
+        let installed = try installHooks(at: codexHooksURL, source: "codex")
         print(installed
             ? t("Codex CLI の承認フックをインストールしました。次回の Codex 起動時に、フックの確認と信頼を求められます。", "Installed Codex CLI approval Hook. Codex asks you to review and trust it on its next launch.")
             : t("Codex CLI の承認フックは設定済みです。", "Codex CLI approval Hook was already configured."))
     } else {
         print(t("Codex CLI はスキップしました（~/.codex がありません）。", "Skipped Codex CLI: ~/.codex not found."))
     }
+    if hasDevin {
+        let installed = try installHooks(at: devinConfigURL, source: "devin")
+        print(installed
+            ? t("Devin の承認フックをインストールしました。", "Installed Devin approval hook.")
+            : t("Devin の承認フックは設定済みです。", "Devin approval hook was already configured."))
+    } else {
+        print(t("Devin はスキップしました（~/.config/devin がありません）。", "Skipped Devin: ~/.config/devin not found."))
+    }
     print(t(
-        "実行中の CLI を再起動してください。対応 CLI を追加したときや、\(quotedAppName)を更新したときは、もう一度 install を実行してください。",
-        "Restart running CLIs. Run install again after adding a supported CLI or updating \(appName)."
+        "使用中の CLI や Devin Desktop を再起動してください。対応 CLI を追加したときや、\(quotedAppName)を更新したときは、もう一度 install を実行してください。",
+        "Restart any running CLIs or Devin Desktop. Run install again after adding a supported CLI or updating \(appName)."
     ))
     // Antigravity checks its own permissions after the pre-tool gate opens, and
     // no hook response can satisfy that check. Grantch is the only gate the
@@ -292,8 +300,9 @@ var backedUpPaths: Set<String> = []
 }
 
 @MainActor func uninstall() throws {
-    let claudeRemoved = try removeHook(at: claudeSettingsURL)
-    let codexRemoved = try removeHook(at: codexHooksURL)
+    let claudeRemoved = try removeHooks(at: claudeSettingsURL, source: "claude-code")
+    let codexRemoved = try removeHooks(at: codexHooksURL, source: "codex")
+    let devinRemoved = try removeHooks(at: devinConfigURL, source: "devin")
     _ = try configureAntigravity(remove: true)
     if manager.fileExists(atPath: installedBridge.path) { try manager.removeItem(at: installedBridge) }
     print(claudeRemoved
@@ -302,6 +311,9 @@ var backedUpPaths: Set<String> = []
     print(codexRemoved
         ? t("Codex CLI から\(quotedAppName)のフックを削除しました。ほかのフックはそのままです。", "Removed \(appName) from Codex CLI; other handlers were preserved.")
         : t("Codex CLI に\(quotedAppName)のフックはありません。", "No \(appName) hook found in Codex CLI."))
+    print(devinRemoved
+        ? t("Devin から\(quotedAppName)のフックを削除しました。ほかのフックはそのままです。", "Removed \(appName) from Devin. Other handlers were preserved.")
+        : t("Devin に\(quotedAppName)のフックはありません。", "No \(appName) hook found in Devin."))
 }
 
 do {

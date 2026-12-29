@@ -27,7 +27,7 @@ public struct ApprovalCompletion: Codable, Sendable {
         agent = source ?? (object["turn_id"] == nil ? "claude-code" : "codex")
         sessionId = session
         toolUseId = object["tool_use_id"] as? String
-        turnId = object["turn_id"] as? String
+        turnId = object[agent == "devin" ? "prompt_id" : "turn_id"] as? String
         toolName = object["tool_name"] as? String
         if let input = object["tool_input"] as? [String: Any] {
             toolInput = try JSONDecoder().decode([String: JSONValue].self, from: JSONSerialization.data(withJSONObject: input))
@@ -40,11 +40,13 @@ public struct ApprovalCompletion: Codable, Sendable {
     public func matches(_ request: ApprovalRequest) -> Bool {
         guard type == "completed", agent == request.agent, sessionId == request.sessionId,
               request.createdAt <= observedAt else { return false }
-        if let turnId, let requestTurn = request.turnId, turnId != requestTurn { return false }
+        // SessionEnd can carry the final prompt's id even if a request from
+        // an earlier prompt is still pending.
         if sessionEnded { return true }
+        if let turnId, let requestTurn = request.turnId, turnId != requestTurn { return false }
         if turnEnded { return request.subagentId == nil }
         if let toolUseId, let requestID = request.toolUseId { return toolUseId == requestID }
         guard let toolName, toolName == request.toolName, let toolInput else { return false }
-        return ToolSummary.describe(toolName: toolName, input: toolInput) == request.command
+        return ToolSummary.describe(toolName: toolName, input: toolInput, agent: agent) == request.command
     }
 }

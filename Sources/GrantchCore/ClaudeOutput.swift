@@ -2,6 +2,12 @@ import Foundation
 
 public enum ClaudeOutput {
     public static func data(for response: ApprovalResponse, request: ApprovalRequest) throws -> Data {
+        if request.agent == "devin" {
+            return try JSONSerialization.data(
+                withJSONObject: DevinOutput.payload(for: response.decision),
+                options: [.sortedKeys]
+            )
+        }
         if request.agent == "antigravity" {
             return try JSONSerialization.data(
                 withJSONObject: AntigravityOutput.payload(for: response.decision),

@@ -41,6 +41,7 @@ echo "==> Tests"
 swift test
 swift build -c release
 python3 Tests/Integration/config_test.py
+python3 Tests/Integration/devin_test.py
 python3 Tests/Integration/localization_test.py
 
 scripts/package.sh "$version"
@@ -70,7 +71,7 @@ section() {
    /Applications/Grantch.app/Contents/MacOS/grantch-config install
    \`\`\`
 
-4. 起動中の Claude Code・Codex CLI・Antigravity CLI を再起動します。
+4. 起動中の Claude Code・Codex CLI・Antigravity CLI・Devin CLI / Desktop を再起動します。
 5. 再起動後も動くように、システム設定 →「一般」→「ログイン項目」に追加します。
 
 更新するときは、ノッチを右クリック →「Grantch を終了」で終了し、アプリを置き換えて開き、もう一度 install を実行します。zip 版も同じ内容です。
@@ -95,7 +96,7 @@ NOTES
    /Applications/Grantch.app/Contents/MacOS/grantch-config install
    \`\`\`
 
-4. Restart running Claude Code, Codex CLI, and Antigravity CLI sessions.
+4. Restart any running Claude Code, Codex CLI, Antigravity CLI, and Devin CLI or Desktop sessions.
 5. Add the app to System Settings → General → Login Items so it runs after a restart.
 
 To update: right-click the notch → Quit Grantch, replace the app, open it, and run the install command again. The zip contains the same app.

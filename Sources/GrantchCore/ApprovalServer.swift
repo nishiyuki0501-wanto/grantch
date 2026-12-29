@@ -204,8 +204,8 @@ public final class ApprovalServer: @unchecked Sendable {
         let client = clients.removeValue(forKey: id)
         lock.unlock()
         guard let client else { return }
-        // An unanswered request hands back to the CLI: Claude Code and Codex
-        // show their own prompt, and Antigravity reads it as a denial.
+        // Leave unanswered requests to the CLI. The Antigravity bridge
+        // translates this into an explicit denial.
         let response = ApprovalResponse(requestId: id, decision: .native)
         try? SocketIO.writeLine(try JSONEncoder.grantch.encode(response), to: client.descriptor)
         client.disconnectSource.cancel()

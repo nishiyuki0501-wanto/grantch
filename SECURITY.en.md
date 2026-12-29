@@ -6,7 +6,7 @@
 
 Please report vulnerabilities privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**. Do not open a public issue for anything that could let an agent run an operation the user did not approve.
 
-Include the app version, macOS version, the CLI involved (Claude Code, Codex CLI, or Antigravity CLI) and its version, and steps to reproduce. Reports are read and answered as soon as possible. Reports in Japanese or English are welcome.
+Include the app version, macOS version, the CLI involved (Claude Code, Codex CLI, Antigravity CLI, or Devin CLI / Desktop) and its version, and steps to reproduce. Reports are read and answered as soon as possible. Reports in Japanese or English are welcome.
 
 Only the latest release receives fixes.
 
@@ -16,7 +16,7 @@ Grantch (project name `grantch`) is an approval surface, not a sandbox. Knowing 
 
 **Trust boundary: your macOS user account.** The bridge talks to the app over a Unix socket at `~/Library/Application Support/Grantch/run/grantch.sock`. The directory is `0700`, the socket is `0600`, and the app rejects peers whose user ID differs from its own. Any process already running as you can still connect, submit requests, or dismiss pending ones. The app does not defend against software that already runs under your account.
 
-**It answers only what the CLI asks.** Claude Code and Codex CLI send a request when they would otherwise show their own permission prompt. Anything those CLIs already allow (allowlists, `--dangerously-skip-permissions`, bypass or full-auto modes) never reaches the app. An agent that is allowed to edit `~/.claude/settings.json`, `~/.codex/hooks.json`, or `~/.gemini/config/hooks.json` can also remove the hook; such edits are labeled critical.
+**It answers only what the CLI asks.** Claude Code, Codex CLI and local Devin sessions send requests when they require a permission decision. This integration does not cover operations running in Devin Cloud. Anything those CLIs already allow (allowlists, `--dangerously-skip-permissions`, bypass or full-auto modes) never reaches the app. An agent that is allowed to edit `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/config/hooks.json`, or `~/.config/devin/config.json` can also remove the hook. Grantch labels these edits critical.
 
 **Antigravity runs with the app as its only gate.** The recommended `agy --dangerously-skip-permissions` removes Antigravity's own prompt. The app then gates only `run_command`, file writes, `ask_permission`, and MCP tools. Other tools, including `view_file`, `read_url_content`, `manage_task`, and subagents, run without asking. It fails closed for the gated tools while its hook is loaded (an expired, cancelled, or undecidable request is denied), but if the hook is not loaded, nothing asks before any tool runs.
 
@@ -28,7 +28,7 @@ Grantch (project name `grantch`) is an approval surface, not a sandbox. Knowing 
 
 **Auto-approval approves everything.** While it is on, every request from every CLI, critical ones included, is allowed without asking. It lasts at most until its timer ends or the app quits. Its record of what it let through stays visible until the next window starts or you clear it.
 
-**Fail-safe defaults.** If the app is not running or the bridge cannot complete a request, Claude Code and Codex CLI fall back to their own permission prompt, and Antigravity requests are denied. Unanswered requests go back to the CLI the same way after five minutes. Completion and session-end notifications only dismiss a pending request; they never approve one. If the app cannot open its socket, the notch shows a red `ERROR` badge rather than looking idle. It does not start at login unless you add it to Login Items.
+**Fail-safe defaults.** If the app is not running or the bridge cannot complete a request, Claude Code, Codex CLI and Devin fall back to their own permission prompt, and Antigravity requests are denied. Unanswered requests go back to the CLI the same way after five minutes. Completion and session-end notifications only dismiss a pending request; they never approve one. If the app cannot open its socket, the notch shows a red `ERROR` badge rather than looking idle. It does not start at login unless you add it to Login Items.
 
 **Misclick protection.** Decision buttons ignore clicks for half a second after a request appears or moves up in the queue, so a click aimed at something else cannot approve it. High and critical requests need a 1.2-second press-and-hold.
 

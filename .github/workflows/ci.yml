@@ -30,6 +30,7 @@ jobs:
         run: |
           swift build -c release
           python3 Tests/Integration/config_test.py
+          python3 Tests/Integration/devin_test.py
       - name: Localization test
         run: python3 Tests/Integration/localization_test.py
       - name: Package app, disk image, and zip (ad-hoc signed, not distributed)

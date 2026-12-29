@@ -120,7 +120,7 @@ public struct ApprovalRequest: Codable, Identifiable, Sendable, Equatable {
     /// The agent's own description of the call. Shown only as secondary text,
     /// never in place of the actual input.
     public let detail: String?
-    /// Set for requests raised inside a Claude Code subagent.
+    /// Set when the agent identifies a subagent that raised the request.
     public let subagentId: String?
 
     public init(claude input: ClaudeHookInput, now: Date = Date()) throws {
